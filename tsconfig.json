@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "module": "ESNext",             // Указывает использовать ESModules
+    "target": "ES2019",             // Совместимость ES2019+
+    "strict": true,                 // Включает строгий режим
+    "esModuleInterop": true,        // Делает совместимым с CommonJS-библиотеками
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "moduleResolution": "node"     // Указывает на node.js-экосистему
+  }
+}
