@@ -1,7 +1,7 @@
 import {Context, Telegraf} from "telegraf";
 import {getQuestionById} from "./db";
 import {textHandler} from "./handlers/textHandler";
-import { callbackHandler } from "./handlers/callbackHandler";
+import {callbackHandler} from "./handlers/callbackHandler";
 import {readFileSync} from "node:fs";
 import {menu} from "./handlers/menu";
 import {startHandler} from "./handlers/startHandler";
@@ -32,20 +32,41 @@ export class Bot {
             await ctx.reply('Добро пожаловать! Используйте меню для навигации.', menu);
         });
 
-        // this.bot.on('text', async (ctx: Context) => {
-        //     const userId = ctx.from?.id.toString();
-        //
-        //     if (userId && !this.userSessions[userId]) {
-        //         this.userSessions[userId] = new Set(); // Гарантируем, что есть Set для пользователя
-        //     }
-        //
-        //     // Вызываем textHandler
-        //     await textHandler(ctx, this.userSessions, this);
-        // });
+        this.bot.on('text', async (ctx: Context) => {
+            if (ctx.message && 'text' in ctx.message) {
+                const userText = ctx.message?.text;
+                const userId = ctx.from?.id.toString();
+                if (!userId) return;
 
-        // this.bot.on('text', async (ctx: Context) => {
-        //     await ctx.reply('Пожалуйста, выберите действие через кнопки ниже.', menu); // Возвращаем пользователя обратно к меню
-        // });
+                switch (userText) {
+                    case 'Все вопросы':
+                        await textHandler(ctx, this.userSessions, this); // Начинаем показывать вопросы
+                        break;
+
+                    case 'Тесты':
+                        await ctx.reply('Тесты пока создаются...');
+                        break;
+
+                    case 'Категории':
+                        await ctx.reply('Доступные категории скоро появятся.');
+                        break;
+
+                    case 'Личный кабинет':
+                        await ctx.reply('Ваш личный кабинет ещё недоступен.');
+                        break;
+
+                    case 'О приложении':
+                        await ctx.reply('Бот для подготовки к ПДД 🚗. Удачи на экзаменах!');
+                        break;
+
+                    default:
+                        await ctx.reply('Команда не распознана. Используйте кнопки меню.');
+                        break;
+                }
+            } else {
+                await ctx.reply('Сообщение не распознано.');
+            }
+        });
 
         this.bot.command('menu', async (ctx: Context) => {
             await ctx.reply('Вот доступное меню:', menu);
@@ -61,41 +82,37 @@ export class Bot {
     public async sendQuestion(ctx: Context, userId: string, questionId: number): Promise<void> {
         console.log(`Отправляем вопрос с ID: ${questionId} для пользователя ${userId}`);
 
-        this.userLastQuestion[userId] = questionId; // Сохраняем последний заданный вопрос
+        this.userLastQuestion[userId] = questionId;
 
-        const question = await getQuestionById(questionId); // Получаем данные вопроса из базы
-
+        const question = await getQuestionById(questionId);
         if (!question) {
-            await ctx.reply('Произошла ошибка: вопрос не найден.');
+            console.error('Ошибка: вопрос не найден.');
+            await ctx.reply('Ошибка: вопрос не найден.');
             return;
         }
 
-        // Если у вопроса есть локальный путь к изображению
         if (question.image_path) {
-            console.log(`Вопрос содержит изображение: ${question.image_path}`);
-            const image = readFileSync(question.image_path); // Загружаем изображение из файла
-
             await ctx.replyWithPhoto(
-                { source: image }, // Указываем локальный файл
-                {
-                    caption: question.question, // Текст вопроса сопровождает картинку
-                }
+                { source: question.image_path },
+                { caption: question.question }
             );
         } else {
-            console.log(`Вопрос без изображения.`);
-            await ctx.reply(question.question); // Отправляем только текст, если нет изображения
+            await ctx.reply(question.question);
         }
+
+        // Добавляем отладочное логирование callback_data
+        const generatedCallbackData = question.options.map((option: string, index: number) => `${questionId}_${index}`);
+        console.log('Генерация callback_data:', generatedCallbackData);
 
         // Отправляем варианты ответа
         await ctx.reply('Выберите правильный вариант:', {
             reply_markup: {
                 inline_keyboard: question.options.map((option: string, index: number) => [
-                    { text: option, callback_data: String(index) },
+                    { text: option, callback_data: `${questionId}_${index}` }
                 ]),
             },
         });
     }
-
 
     public async launch(): Promise<void> {
         this.setCommands();
