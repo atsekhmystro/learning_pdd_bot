@@ -1,7 +1,6 @@
-import {getQuestionById, getQuestions} from "../db";
+import { getQuestionById, getQuestions } from "../db";
 import { Context } from "telegraf";
-import { CallbackQuery } from "@telegraf/types";
-import {Bot} from "../bot";
+import { Bot } from "../bot";
 
 export const callbackHandler = async (
     ctx: Context,
@@ -11,89 +10,96 @@ export const callbackHandler = async (
 ): Promise<void> => {
     const userId = ctx.from?.id.toString();
     if (!userId) {
-        console.error('Ошибка: userId отсутствует.');
+        console.error("Ошибка: userId отсутствует.");
         return;
     }
 
-    // Уточняем, что ctx.callbackQuery является CallbackQuery.DataQuery
-    const callbackQuery = ctx.callbackQuery as CallbackQuery.DataQuery;
-    const callbackData = callbackQuery.data; // Было бы ошибкой при использовании старого вида `typings/core`
+    if (!ctx.callbackQuery || !("data" in ctx.callbackQuery)) {
+        console.error("Ошибка: callbackQuery не содержит корректных данных.");
+        await ctx.reply("Произошла ошибка при обработке вашего ответа.");
+        return;
+    }
+
+    const callbackData = ctx.callbackQuery.data;
 
     if (!callbackData) {
-        console.error('Ошибка: callbackData отсутствует.');
-        await ctx.reply('Ошибка: Произошла ошибка при обработке вашего ответа.');
+        console.error("Ошибка: callbackData отсутствует.");
+        await ctx.reply("Произошла ошибка при обработке вашего ответа.");
         return;
     }
 
-    // Игнорируем заблокированные кнопки
-    if (callbackData === 'disabled') {
-        console.warn('Получены данные от заблокированной кнопки. Пропускаем.');
+    if (callbackData === "disabled") {
+        console.warn("Получены данные от заблокированной кнопки. Пропускаем.");
         return;
     }
 
-    // Проверка формата callback_data
-    const parts = callbackData.split('_');
+    const parts = callbackData.split("_");
     if (parts.length !== 2 || parts.some((part) => isNaN(Number(part)))) {
-        console.error('Ошибка: callback_data неверного формата.');
-        console.error(`callbackData получено: ${callbackData}`);
-        await ctx.reply('Ошибка: Произошла проблема с вашим ответом.');
+        console.error("Ошибка: callback_data неверного формата.");
+        await ctx.reply("Произошла ошибка при обработке вашего ответа.");
         return;
     }
 
     const [questionId, answerIndex] = parts.map(Number);
-    console.log(`Данные из callback_data: questionId=${questionId}, answerIndex=${answerIndex}`);
 
+    // Проверяем последний вопрос для пользователя
     const lastQuestionId = userLastQuestion[userId];
     if (!lastQuestionId || questionId !== lastQuestionId) {
-        console.warn(`Ошибка: questionId (${questionId}) !== lastQuestionId (${lastQuestionId})`);
-        await ctx.reply('Этот вопрос уже был пройден.');
+        console.log(`Полученный questionId: ${questionId}`);
+        console.log(`Последний заданный вопрос lastQuestionId: ${lastQuestionId}`);
+        await ctx.reply("Этот вопрос уже был пройден.");
         return;
     }
 
-    const question = await getQuestionById(lastQuestionId);
+    // Загружаем вопрос из базы данных
+    const question = await getQuestionById(lastQuestionId); // lastQuestionId вместо questionId
     if (!question) {
-        console.error('Ошибка: Вопрос отсутствует в базе данных.');
-        await ctx.reply('Ошибка: Вопрос отсутствует.');
+        await ctx.reply("Ошибка: Вопрос отсутствует.");
         return;
     }
 
+    // Проверяем, верный ли ответ
     const isCorrect = answerIndex === question.correct_option;
 
-    // Обновляем клавиатуру
-    const updatedKeyboard = question.options.map((option, index) => [
+    // Обновляем inline-кнопки (заблокированные)
+    const updatedKeyboard = question.options.map((option: string, index: number) => [
         {
-            text: `${index === answerIndex ? (isCorrect ? '✅ ' : '❌ ') : '🔒 '}${option}`,
-            callback_data: 'disabled',
+            text: `${index === answerIndex ? (isCorrect ? "✅ " : "❌ ") : "🔒 "}${option}`,
+            callback_data: "disabled",
         },
     ]);
 
+    // Редактируем сообщение
     try {
-        await ctx.editMessageReplyMarkup({
-            inline_keyboard: updatedKeyboard,
-        });
+        await ctx.editMessageReplyMarkup({ inline_keyboard: updatedKeyboard });
     } catch (error) {
-        console.error('Ошибка при обновлении разметки сообщения:', error);
+        console.error("Ошибка при обновлении inline-кнопок:", error);
     }
 
+    // Результат ответа
     if (isCorrect) {
-        await ctx.reply('✅ Верно! Молодец!');
-        userSessions[userId].add(lastQuestionId);
+        await ctx.reply("✅ Верный ответ! Молодец!");
+        userSessions[userId].add(lastQuestionId); // Добавляем вопрос в сессию
     } else {
-        await ctx.reply(`❌ Неверно. Правильный ответ: "${question.options[question.correct_option]}".`);
+        await ctx.reply(`❌ Неверный ответ. Правильный ответ: "${question.options[question.correct_option]}"`);
     }
 
-    // Показ следующего вопроса
+    // Готовим следующий вопрос
     const allQuestions = await getQuestions();
     const availableQuestions = allQuestions.filter((q) => !userSessions[userId]?.has(q.id));
 
     if (availableQuestions.length === 0) {
-        await ctx.reply('Вы прошли все вопросы 🎉');
+        await ctx.reply("Вы прошли все вопросы 🎉");
         return;
     }
 
     const nextQuestion = availableQuestions[
         Math.floor(Math.random() * availableQuestions.length)
         ];
+
+    // Обновляем последний вопрос для пользователя
     userLastQuestion[userId] = nextQuestion.id;
-    await botInstance.sendQuestion(ctx, userId, nextQuestion.id);
+
+    // Отправляем новый вопрос
+    await botInstance.sendQuestion(ctx, userId, { categoryId: nextQuestion.category_id });
 };

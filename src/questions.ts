@@ -1,11 +1,13 @@
 import { getQuestions, getQuestionById } from './db';
 
-export interface Question {
-    id: number; // Уникальный идентификатор вопроса
-    question: string; // Текст вопроса
-    options: string[]; // Массив вариантов ответа
-    correct_option: number; // Индекс правильного варианта
-    image_path?: string; // Путь к картинке (опционально)
+interface Question {
+    id: number;
+    question: string;
+    category_id?: number;
+    difficulty?: number;
+    image_path?: string;
+    correct_option: number;
+    options: string[]; // Здесь объявляем тип массива
 }
 
 // Экспорт функций для работы с вопросами
