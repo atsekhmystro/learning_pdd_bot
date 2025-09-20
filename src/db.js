@@ -21,7 +21,7 @@ export const pool = new Pool({
 export async function getQuestions() {
     const query = 'SELECT * FROM questions;';
     const result = await pool.query(query);
-    return result.rows;
+    return result.rows; // Гарантируем массив вопросов
 }
 // Получение вопроса по id
 export async function getQuestionById(id) {
